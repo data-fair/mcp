@@ -1,6 +1,6 @@
 import express, { type Request, type Response, type NextFunction } from 'express'
 import { readFileSync } from 'node:fs'
-import { createSiteMiddleware, errorHandler, assertReqInternal, reqSitePathSafe, session, markScopeChecked } from '@data-fair/lib-express'
+import { createSiteMiddleware, errorHandler, assertReqInternal, reqSitePathSafe, session, markScopeChecked, createPingHandler, createStatusHandler } from '@data-fair/lib-express'
 import { createMcpHttpHandler } from '@data-fair/openapi-mcp/adapters/mcp'
 import type { ToolSet } from '@data-fair/openapi-mcp'
 import { toNodeHandler } from '@modelcontextprotocol/node'
@@ -104,6 +104,13 @@ export function createApp (platform: Platform, dispatcher: SiteDispatcher, issue
     await session.reqAdminMode(req)
     res.json(buildInfo)
   })
+  // no dependency of its own: the platform and the registry it relays are other services (see /status)
+  app.get('/api/ping', createPingHandler(() => []))
+  app.get('/api/admin/status', async (req, res, next) => {
+    markScopeChecked(req)
+    await session.reqAdminMode(req)
+    next()
+  }, createStatusHandler(() => []))
   app.get('/status', (req, res) => {
     assertReqInternal(req)
     res.json({ mainSiteUrl: config.mainSiteUrl, ...platform.status(), extraTools: config.extraTools, ...(registry && { registry: registry.status() }) })
