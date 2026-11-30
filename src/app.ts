@@ -1,6 +1,6 @@
 import express, { type Request, type Response, type NextFunction } from 'express'
 import { readFileSync } from 'node:fs'
-import { createSiteMiddleware, errorHandler, assertReqInternal, reqSitePathSafe } from '@data-fair/lib-express'
+import { createSiteMiddleware, errorHandler, assertReqInternal, reqSitePathSafe, session, markScopeChecked } from '@data-fair/lib-express'
 import { createMcpHttpHandler } from '@data-fair/openapi-mcp/adapters/mcp'
 import type { ToolSet } from '@data-fair/openapi-mcp'
 import { toNodeHandler } from '@modelcontextprotocol/node'
@@ -17,6 +17,15 @@ import type { Platform } from './platform.ts'
 import type { SiteDispatcher } from './site-fetch.ts'
 
 const version: string = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
+// written by CI in the image's last layer (a staging build lists its pull requests); data-fair's services page reads it
+let buildInfo: Record<string, unknown> = { version: process.env.NODE_ENV ?? 'development' }
+if (process.env.NODE_ENV === 'production') {
+  try {
+    buildInfo = JSON.parse(readFileSync(new URL('../BUILD.json', import.meta.url), 'utf8'))
+  } catch {
+    buildInfo = { version: 'unknown (built without CI)' }
+  }
+}
 const cacheable = (res: Response) => res.set({ 'Cache-Control': 'public, max-age=300', Vary: 'X-Forwarded-Host' })
 const headersOf = (req: Request) => new Headers(Object.entries(req.headers).flatMap(([k, v]) => v === undefined ? [] : [[k, Array.isArray(v) ? v.join(', ') : v] as [string, string]]))
 const siteOf = (req: Request) => siteOriginOf(headersOf(req), config.mainSiteUrl!)
@@ -88,6 +97,12 @@ export function createApp (platform: Platform, dispatcher: SiteDispatcher, issue
     const locale = negotiateLocale(req.headers['accept-language'], config.locale)
     res.set({ 'Cache-Control': 'public, max-age=300', Vary: 'X-Forwarded-Host, Accept-Language', 'Content-Security-Policy': homePageCsp, 'X-Content-Type-Options': 'nosniff' })
     res.type('html').send(homePage({ serverUrl: siteOf(req) + reqSitePathSafe(req) + MCP_PATH, oauth, locale, version }))
+  })
+  app.get('/api/admin/info', async (req, res) => {
+    // a super admin's cookie session; no tool scope applies to this route
+    markScopeChecked(req)
+    await session.reqAdminMode(req)
+    res.json(buildInfo)
   })
   app.get('/status', (req, res) => {
     assertReqInternal(req)

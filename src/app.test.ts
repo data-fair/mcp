@@ -344,6 +344,17 @@ describe('app', () => {
     assert.ok(Array.isArray(status.missingDatasetsTools))
     assert.ok(status.extraTools)
   })
+  it('gives its build information to a super admin only', async () => {
+    const info = (headers: Record<string, string>) => fetch(`${base}/mcp-server/api/admin/info`, { headers: { ...PROXY, ...headers } })
+    assert.equal((await info({})).status, 401)
+    assert.equal((await info({ cookie: cookieFor(USER) })).status, 403)
+    assert.equal((await info({ cookie: cookieFor({ ...USER, isAdmin: 1 }) })).status, 403, 'an admin outside admin mode')
+    assert.equal((await info({ authorization: 'Bearer ' + bearerFor(nhiClaims('datasets:read', 'https://portal.test')) })).status, 403)
+    const res = await info({ cookie: cookieFor({ ...USER, isAdmin: 1, adminMode: 1 }) })
+    assert.equal(res.status, 200)
+    // the tests run outside production: no BUILD.json is read
+    assert.deepEqual(await res.json(), { version: 'test' })
+  })
   it('sets the CORS allow-headers clients need for the session id, the API key and a bearer', async () => {
     const res = await fetch(`${base}/mcp-server/mcp`, { method: 'OPTIONS' })
     assert.equal(res.status, 204)
