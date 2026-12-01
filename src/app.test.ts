@@ -355,6 +355,21 @@ describe('app', () => {
     // the tests run outside production: no BUILD.json is read
     assert.deepEqual(await res.json(), { version: 'test' })
   })
+  it('answers its ping without cache', async () => {
+    const res = await fetch(`${base}/mcp-server/api/ping`, { headers: PROXY })
+    assert.equal(res.status, 200)
+    assert.equal(await res.text(), 'ok')
+    assert.match(res.headers.get('cache-control') ?? '', /no-store/)
+  })
+  it('gives its status to a super admin only', async () => {
+    const status = (headers: Record<string, string>) => fetch(`${base}/mcp-server/api/admin/status`, { headers: { ...PROXY, ...headers } })
+    assert.equal((await status({})).status, 401)
+    assert.equal((await status({ cookie: cookieFor(USER) })).status, 403)
+    const res = await status({ cookie: cookieFor({ ...USER, isAdmin: 1, adminMode: 1 }) })
+    assert.equal(res.status, 200)
+    // no dependency of its own: the platform and registry it relays are other services
+    assert.deepEqual(await res.json(), { status: 'ok', message: 'Service is ok', details: [] })
+  })
   it('sets the CORS allow-headers clients need for the session id, the API key and a bearer', async () => {
     const res = await fetch(`${base}/mcp-server/mcp`, { method: 'OPTIONS' })
     assert.equal(res.status, 204)
