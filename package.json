@@ -28,7 +28,7 @@
     "node": ">=24.22.1"
   },
   "dependencies": {
-    "@data-fair/lib-express": "^2.0.1",
+    "@data-fair/lib-express": "^2.1.0",
     "@data-fair/lib-node": "^3.0.0",
     "@data-fair/lib-node-registry": "^0.7.2",
     "@data-fair/lib-types-builder": "^1.14.6",
