@@ -117,6 +117,25 @@ Stdio: `TRANSPORT=stdio PORTAL_URL=<site> node index.ts` (`MCP_SERVER=platform` 
 
 Design specs and implementation plans are not kept in this repository.
 
+## Testing
+
+`node:test`, no containers and no remote site: the tests are the `src/**/*.test.ts` files next to the code.
+
+- `npm test` — every test file (`NODE_ENV=test`, `--test-force-exit`); `npm run test:coverage` adds coverage
+- one file: `NODE_ENV=test node --import ./test/clean-env.ts --test src/platform.test.ts`
+- `test/clean-env.ts` is imported before every test file: it removes from the environment every variable that
+  `config/custom-environment-variables.cjs` maps, so the tests read the config files only, whatever a shell or a
+  dev env exported (spawned children inherit the cleaned environment)
+- `test/fake-site.ts` — a real `http.Server` playing the upstream site: the platform document of
+  `test/fixtures/platform-api-docs.json`, the directory's JWK sets and session, the OAuth discovery, canned
+  dataset responses that echo the request's host, cookies and forwarded headers; `hits` and `uploads` record what
+  reached it, `setDoc`, `setSession`, `setDiscovery`, `failSession` and `failDoc` change its answers
+- `test/tokens.ts` signs session cookies and scoped bearer tokens with the throwaway keys the fake site publishes;
+  `test/fake-registry.ts` and `test/skill-packages.ts` serve and build registry skill packages
+- the fixtures come from data-fair's generators: `node scripts/refresh-fixtures.ts <data-fair checkout>`
+- husky: pre-commit runs `npm run lint`, pre-push `npm run quality`; pull requests and releases run the same
+  quality workflow
+
 ## Commands
 
 - `npm run dev` — the dev servers (see "Dev environment")
