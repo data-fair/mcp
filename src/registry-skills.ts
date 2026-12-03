@@ -15,6 +15,9 @@ const MIME_TYPES: Record<string, string> = {
   '.txt': 'text/plain'
 }
 
+// goes when openapi-mcp ^0.15.0 (whose `Skill` carries `activation`) is pinned
+export type ActivatedSkill = Skill & { activation?: 'always' | 'opt-in' }
+
 const NAME_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/
 const MAX_NAME = 64
 const MAX_DESCRIPTION = 1024
@@ -64,7 +67,7 @@ const splitFrontmatter = (source: string): { data: any, body: string } | undefin
 }
 
 /** Turns one extracted registry package directory into a Skill with attached text resources. */
-export const parseSkillPackage = async (dir: string): Promise<{ skill: Skill, warnings: string[] } | { error: string }> => {
+export const parseSkillPackage = async (dir: string): Promise<{ skill: ActivatedSkill, warnings: string[] } | { error: string }> => {
   const warnings: string[] = []
   let entries: Entry[]
   try { entries = await walk(dir, warnings) } catch (err) { return { error: `cannot read package: ${(err as Error).message}` } }
@@ -111,7 +114,7 @@ export const parseSkillPackage = async (dir: string): Promise<{ skill: Skill, wa
   if (typeof name !== 'string' || name.length > MAX_NAME || !NAME_PATTERN.test(name)) return { error: 'invalid skill name' }
   if (typeof description !== 'string' || !description.trim() || description.length > MAX_DESCRIPTION) return { error: 'invalid skill description' }
 
-  const skill: Skill = {
+  const skill: ActivatedSkill = {
     name,
     description,
     body: parsed.body,
@@ -120,6 +123,12 @@ export const parseSkillPackage = async (dir: string): Promise<{ skill: Skill, wa
   const tools = metadata?.tools
   if (typeof tools === 'string' && tools.trim()) skill.tools = tools.trim().split(/\s+/)
   else if (tools !== undefined && typeof tools !== 'string') warnings.push('metadata.tools ignored: not a space-separated string')
+  const activation = metadata?.activation
+  if (activation === 'always' || activation === 'opt-in') skill.activation = activation
+  else {
+    skill.activation = 'opt-in'
+    if (activation !== undefined) warnings.push('metadata.activation ignored: not always or opt-in')
+  }
   skill.resources = accepted
     .filter(e => e.path !== 'SKILL.md')
     .map((e): SkillResource => ({ path: e.path, mimeType: MIME_TYPES[extensionOf(e.path)], text: texts.get(e.path)! }))

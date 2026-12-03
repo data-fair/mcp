@@ -72,6 +72,27 @@ describe('registry skill package parser', () => {
     assert.ok(res.warnings.some(w => w.startsWith('docs/SKILL.md:')), JSON.stringify(res.warnings))
   })
 
+  it('reads metadata.activation, opt-in by default', async () => {
+    const parse = async (activation?: string) => {
+      const meta = activation === undefined ? '' : `  activation: ${activation}\n`
+      const res = await parseSkillPackage(await writeSkillPackage({
+        'SKILL.md': `---\nname: act\ndescription: d\nmetadata:\n${meta}  tools: "datafair_a"\n---\nBody\n`
+      }))
+      assert.ok('skill' in res)
+      return res
+    }
+    const always = await parse('always')
+    assert.equal(always.skill.activation, 'always')
+    assert.deepEqual(always.warnings, [])
+    const absent = await parse()
+    assert.equal(absent.skill.activation, 'opt-in')
+    assert.deepEqual(absent.warnings, [])
+    assert.equal((await parse('opt-in')).skill.activation, 'opt-in')
+    const bad = await parse('optin')
+    assert.equal(bad.skill.activation, 'opt-in')
+    assert.ok(bad.warnings.includes('metadata.activation ignored: not always or opt-in'), JSON.stringify(bad.warnings))
+  })
+
   it('warns when metadata.tools is not a string', async () => {
     const res = await parseSkillPackage(await writeSkillPackage({
       'SKILL.md': '---\nname: listy\ndescription: d\nmetadata:\n  tools: [datafair_a, datafair_b]\n---\nBody\n'
