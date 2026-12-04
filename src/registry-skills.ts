@@ -120,6 +120,12 @@ export const parseSkillPackage = async (dir: string): Promise<{ skill: Skill, wa
   const tools = metadata?.tools
   if (typeof tools === 'string' && tools.trim()) skill.tools = tools.trim().split(/\s+/)
   else if (tools !== undefined && typeof tools !== 'string') warnings.push('metadata.tools ignored: not a space-separated string')
+  const activation = metadata?.activation
+  if (activation === 'always' || activation === 'opt-in') skill.activation = activation
+  else {
+    skill.activation = 'opt-in'
+    if (activation !== undefined) warnings.push('metadata.activation ignored: not always or opt-in')
+  }
   skill.resources = accepted
     .filter(e => e.path !== 'SKILL.md')
     .map((e): SkillResource => ({ path: e.path, mimeType: MIME_TYPES[extensionOf(e.path)], text: texts.get(e.path)! }))

@@ -23,6 +23,13 @@ describe('composeSkills', () => {
     const { skills } = composeSkills(base(), [listed('mixed', ['datafair_a', 'datafair_x'])])
     assert.deepEqual(skills[0].tools, ['datafair_a'])
   })
+  it('keeps a registry skill activation through the tools cut, and adds none to API-doc skills', () => {
+    const entry = { id: 'act', skill: { ...skill('act', ['datafair_a', 'datafair_x']), activation: 'always' } as Skill }
+    const { skills } = composeSkills(base('doc'), [entry])
+    assert.equal(skills.find(s => s.name === 'act')!.tools?.length, 1)
+    assert.equal((skills.find(s => s.name === 'act') as any).activation, 'always')
+    assert.equal('activation' in skills.find(s => s.name === 'doc')!, false)
+  })
   it('keeps the API-doc skill on a name collision', () => {
     const set = base('same')
     const { skills } = composeSkills(set, [listed('same'), listed('other')])
