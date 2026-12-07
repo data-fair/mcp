@@ -51,6 +51,29 @@ describe('prepareEditorSchema', () => {
   // an application's configuration schema puts its fields in root allOf sections, beside
   // additionalProperties: true. Forced to false, every key is additional: json-layout removes
   // it, the section's default puts it back, and the form never settles.
+  it('opens a form on empty data when its allOf sections carry object defaults', async () => {
+    const { createFormSession } = await import('@json-layout/agents')
+    const schema = await prepareEditorSchema({
+      type: 'object',
+      additionalProperties: true,
+      allOf: [
+        { properties: { chart: { type: 'object', default: {}, properties: { type: { type: 'string' } } } } },
+        { properties: { titleStyle: { type: 'object', default: {}, properties: { color: { type: 'string' } } } } }
+      ]
+    })
+    const session = createFormSession({
+      title: 'Configure an application',
+      schema: async () => ({ schema, version: '1' }),
+      load: async () => ({ data: {}, version: undefined }),
+      save: async () => ({ version: undefined })
+    } as any)
+    await session.open()
+    const describe = session.getTools().find((t: any) => t.name.endsWith('describeState'))
+    assert.ok(describe)
+    const result: any = await describe.execute({})
+    assert.notEqual(result.isError, true, result.content?.[0]?.text)
+  })
+
   it('opens and saves a configuration whose fields live in allOf sections', async () => {
     const { createFormSession } = await import('@json-layout/agents')
     const schema = await prepareEditorSchema({
