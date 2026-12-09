@@ -65,6 +65,28 @@ describe('platform', () => {
       assert.ok(platform.status().lastRefresh instanceof Date)
     } finally { off() }
   })
+  it('keeps a tool whose annotation carries a key this openapi-mcp does not know', async () => {
+    let name = ''
+    site.setDoc(doc => {
+      for (const item of Object.values<any>(doc.paths)) {
+        const agent = item.get?.['x-agent']
+        if (!name && agent && !Array.isArray(agent) && typeof agent.name === 'string') {
+          name = agent.name
+          agent.futureKey = { operation: 'x' }
+        }
+      }
+      if (Array.isArray(doc.tags) && doc.tags[0]) doc.tags[0]['x-agent'] = { ...doc.tags[0]['x-agent'], futureTag: 1 }
+    })
+    const warn = console.warn
+    console.warn = () => {}
+    try {
+      // the tool set is the same once the key is ignored: nothing to rebuild
+      assert.equal(await platform.refresh(), false)
+    } finally { console.warn = warn }
+    assert.ok(name)
+    assert.ok(names(platform.platform(undefined)).includes(name), `${name} is still served`)
+    assert.equal(platform.status().error, undefined)
+  })
   it('groups the editor operations in eight form tools, narrowed by scopes', async () => {
     const editor = (name: string, title: string, scope: string, param: string) => ({
       put: {

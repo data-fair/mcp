@@ -32,7 +32,7 @@
     "@data-fair/lib-node": "^3.0.0",
     "@data-fair/lib-node-registry": "^0.7.2",
     "@data-fair/lib-types-builder": "^1.14.6",
-    "@data-fair/openapi-mcp": "^0.16.0",
+    "@data-fair/openapi-mcp": "^0.17.0",
     "@json-layout/agents": "^1.0.1",
     "@json-layout/core": "^2.15.0",
     "@modelcontextprotocol/node": "^2.0.0",
