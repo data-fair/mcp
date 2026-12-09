@@ -61,7 +61,7 @@
     "jsonwebtoken": "^9.0.3",
     "neostandard": "^0.14.1",
     "nodemon": "^3.1.14",
-    "tar": "^7.5.22",
+    "tar": "^8.0.2",
     "typescript": "^6.0.3"
   }
 }
