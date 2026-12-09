@@ -1,5 +1,5 @@
 import Debug from 'debug'
-import { load, toolSetSnapshot, type JsonSchema, type LoadOptions, type SkillBodyFetcher, type ToolSet } from '@data-fair/openapi-mcp'
+import { createFormSessions, load, toolSetSnapshot, type JsonSchema, type LoadOptions, type SkillBodyFetcher, type ToolSet } from '@data-fair/openapi-mcp'
 
 const debug = Debug('mcp:live-document')
 
@@ -69,7 +69,7 @@ const fingerprint = (toolSet: ToolSet): string => JSON.stringify(toolSetSnapshot
  * One document URL kept current: `refresh()` revalidates it and its linked skill bodies with
  * conditional requests and rebuilds the tool set when one of them changed. The library runs no
  * timer; the caller decides when to refresh. `documentUrl` and `skillBodies` are set from `url`
- * and the body cache. The first load throws on failure; a later one keeps the previous tool set.
+ * and the body cache, `formSessions` kept across the rebuilds. The first load throws on failure; a later one keeps the previous tool set.
  */
 export async function createLiveDocument (url: string, options: LoadOptions = {}): Promise<LiveDocument> {
   const fetchFn = options.fetch ?? globalThis.fetch
@@ -93,9 +93,13 @@ export async function createLiveDocument (url: string, options: LoadOptions = {}
     return entry.value !== undefined ? { text: entry.value } : { error: entry.error ?? 'not loaded' }
   }
 
+  // The form sessions outlive the builds: an agent's unsaved edits survive a change of the document
+  // (a service deploys mid-task), and one whose idle session was dropped is told so.
+  const formSessions = options.formSessions ?? createFormSessions()
+
   const build = async (current: JsonSchema): Promise<ToolSet> => {
     used = new Set()
-    const toolSet = await load(current, { ...options, fetch: fetchFn, documentUrl: url, skillBodies })
+    const toolSet = await load(current, { ...options, fetch: fetchFn, documentUrl: url, skillBodies, formSessions })
     // a link the document no longer carries is not revalidated forever
     for (const bodyUrl of [...skillCache.keys()]) if (!used.has(bodyUrl)) skillCache.delete(bodyUrl)
     return toolSet
