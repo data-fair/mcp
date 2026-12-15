@@ -245,6 +245,46 @@ describe('createLiveDocument', () => {
     assert.equal(live.document.paths[RAW], undefined)
   })
 
+  it('keeps a form\'s unsaved edits across a rebuild of the tools', async () => {
+    // an agent edits a form while the document changes (a service deploys): the rebuilt tools
+    // must resume its session, not start again from the stored copy
+    const formDoc = (version: string) => ({
+      openapi: '3.1.0',
+      info: { title: 't', version },
+      servers: [{ url: 'https://site.test/api' }],
+      paths: {
+        '/items/{id}/schema': {
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          get: { operationId: 'readSchema', responses: { 200: { description: 'ok' } } }
+        },
+        '/items/{id}': {
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          get: { operationId: 'readItem', responses: { 200: { description: 'ok' } } },
+          put: {
+            operationId: 'writeItem',
+            requestBody: { content: { 'application/json': { schema: { type: 'object' } } } },
+            responses: { 200: { description: 'ok' } },
+            'x-agent': { name: 'item', title: { en: `An item ${version}` }, editor: { schemaOperation: 'readSchema', readOperation: 'readItem' } }
+          }
+        }
+      }
+    })
+    const s = stack()
+    s.set(DOC, formDoc('1'))
+    const upstream = (async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input)
+      const body = url.endsWith('/schema') ? { type: 'object', properties: { nom: { type: 'string', title: 'Nom' } } } : { nom: 'Rennes' }
+      return new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+    }) as typeof fetch
+    const live = await createLiveDocument(DOC, { fetch: s.fetchFn, ...LOAD })
+    const tool = (name: string) => live.toolSet.tools.find(t => t.name === name)!
+    await tool('form_setFieldValue').execute({ form: 'item', id: 'i1', path: '/nom', value: 'Quimper' }, { fetch: upstream })
+    s.set(DOC, formDoc('2'))
+    assert.equal(await live.refresh(), true)
+    const data = await tool('form_getData').execute({ form: 'item', id: 'i1' }, { fetch: upstream })
+    assert.match(data.text, /Quimper/)
+  })
+
   it('executes tools through the call context', async () => {
     const s = stack()
     s.set(DOC, smaller)

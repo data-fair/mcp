@@ -16,12 +16,15 @@ const ATTACHMENT = 'http://schema.org/DigitalDocument'
  * - the form is closed to its columns: a line read back for editing also carries _id,
  *   _updatedAt, _i and the nested extension results, which the line write refuses as
  *   additional properties. json-layout drops what the schema refuses, as data-fair's own
- *   form sends only the writable columns.
+ *   form sends only the writable columns. A schema that says otherwise keeps its own
+ *   choice: an application's configuration puts its fields in root `allOf` sections, where
+ *   a root `additionalProperties: false` refuses every key, json-layout removes them, the
+ *   sections' defaults put them back, and the form never settles.
  */
 export async function prepareEditorSchema (fetched: JsonSchema): Promise<JsonSchema> {
   const { v2compat } = await import('@json-layout/core/compat/v2')
   const schema: JsonSchema = v2compat(structuredClone(fetched))
-  schema.additionalProperties = false
+  schema.additionalProperties ??= false
 
   for (const property of Object.values<any>(schema.properties ?? {})) {
     if (typeof property.layout === 'string') property.layout = { comp: property.layout }
