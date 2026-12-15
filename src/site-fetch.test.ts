@@ -99,6 +99,53 @@ describe('siteFetch', () => {
     assert.equal(body.host, `portal.test:${port}`)
   })
 
+  // the site comes from a forwarded host the client chooses: its calls carry the forwarder secret and
+  // the caller's credentials, so they may only ever reach the platform's own ingress
+  describe('a requesting site is pinned to the platform', () => {
+    let elsewhere: Server, elsewherePort: number
+    const reachedElsewhere: string[] = []
+    before(async () => {
+      elsewhere = createServer((req, res) => { reachedElsewhere.push(req.url!); res.end('{}') })
+      await new Promise<void>(resolve => elsewhere.listen(0, '127.0.0.2', resolve))
+      elsewherePort = (elsewhere.address() as any).port
+    })
+    after(() => elsewhere.close())
+
+    it('without an upstream proxy, connects to the main site whatever the site host resolves to', async () => {
+      const main = `http://127.0.0.1:${port}`
+      const dispatcher = createDispatcher({ mainSiteUrl: main })
+      const f = siteFetch('http://attacker.invalid', { mainSiteUrl: main, dispatcher, trustedForwarder: 'secret' })
+      const body: any = await (await f(`${main}/simple-directory/.well-known/oauth-authorization-server`)).json()
+      assert.equal(body.host, 'attacker.invalid')
+      assert.equal(body.headers['x-trusted-forwarder'], 'secret')
+    })
+
+    it('without an upstream proxy, never connects to an IP-literal site host', async () => {
+      const main = `http://127.0.0.1:${port}`
+      const dispatcher = createDispatcher({ mainSiteUrl: main })
+      const f = siteFetch(`http://127.0.0.2:${elsewherePort}`, { mainSiteUrl: main, dispatcher, trustedForwarder: 'secret' })
+      const body: any = await (await f(`${main}/data-fair/api/v1/ping`)).json()
+      assert.equal(body.host, `127.0.0.2:${elsewherePort}`)
+      assert.deepEqual(reachedElsewhere, [])
+    })
+
+    it('with an upstream proxy, never connects to an IP-literal site host', async () => {
+      const main = 'https://main.test'
+      const dispatcher = createDispatcher({ mainSiteUrl: main, upstreamProxyHost: `127.0.0.1:${port}` })
+      const f = siteFetch(`https://127.0.0.2:${elsewherePort}`, { mainSiteUrl: main, dispatcher, trustedForwarder: 'secret' })
+      const body: any = await (await f(`${main}/data-fair/api/v1/ping`)).json()
+      assert.equal(body.headers['x-forwarded-host'], `127.0.0.2:${elsewherePort}`)
+      assert.deepEqual(reachedElsewhere, [])
+    })
+
+    it('still reaches a foreign origin at its own address', async () => {
+      const dispatcher = createDispatcher({ mainSiteUrl: `http://127.0.0.1:${port}` })
+      const f = siteFetch('http://portal.invalid', { mainSiteUrl: `http://127.0.0.1:${port}`, dispatcher })
+      await (await f(`http://127.0.0.2:${elsewherePort}/foreign`)).text()
+      assert.deepEqual(reachedElsewhere, ['/foreign'])
+    })
+  })
+
   it('tunnels every call through a forward proxy, the site host kept as the CONNECT target', async () => {
     const connects: string[] = []
     const proxy = createServer()

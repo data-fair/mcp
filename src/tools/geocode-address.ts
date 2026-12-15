@@ -76,6 +76,8 @@ export function geocodeAddressTool (options: { fetch?: typeof fetch, base?: stri
       }
       // the caller: its forwarded IP (an IPv6 one as its /64), else its identity. The IP first: the identity
       // is a hash of credentials nobody verified here, a fresh made-up one per call would get a fresh budget
+      // TODO: without a forwarded IP (an in-cluster caller) the identity hash still keys the budget, though
+      // nothing verified it; only the global budget bounds such a caller. Key on the verified subject instead.
       const ip = ctx?.headers?.['x-forwarded-for']
       const taken = take?.(ip ? ipRateLimitKey(ip) : ctx?.identity)
       if (taken && !taken.ok) {
