@@ -25,11 +25,11 @@
     "#config": "./src/config.ts"
   },
   "engines": {
-    "node": ">=24.22.1"
+    "node": ">=24.24.0"
   },
   "dependencies": {
-    "@data-fair/lib-express": "^2.2.0",
-    "@data-fair/lib-node": "^3.0.0",
+    "@data-fair/lib-express": "^2.2.1",
+    "@data-fair/lib-node": "^4.0.0",
     "@data-fair/lib-node-registry": "^0.7.2",
     "@data-fair/lib-types-builder": "^1.14.6",
     "@data-fair/openapi-mcp": "^0.19.0",
@@ -61,7 +61,12 @@
     "jsonwebtoken": "^9.0.3",
     "neostandard": "^0.14.1",
     "nodemon": "^3.1.14",
-    "tar": "^7.5.22",
+    "tar": "^8.1.8",
     "typescript": "^6.0.3"
+  },
+  "overrides": {
+    "nodemon": {
+      "minimatch": "^11.0.11"
+    }
   }
 }
