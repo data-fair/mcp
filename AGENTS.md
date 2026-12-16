@@ -85,7 +85,10 @@ Two usage modes:
   selection (`src/datasets-server.ts`); on that route an unverifiable credential is dropped and
   the caller served anonymously
 - The request's origin is swapped into every upstream URL per call (`siteFetch`); an
-  in-cluster caller without forwarded headers keeps the main site
+  in-cluster caller without forwarded headers keeps the main site. That origin is client-chosen:
+  the connection itself is pinned to `UPSTREAM_PROXY_HOST`, else to the main site's address, in the
+  connector (an IP-literal host skips undici's dns interceptor); only the Host header and TLS server
+  name carry the site. Calls to another origin go through a separate, unpinned dispatcher
 - No mode: parity means our agents reach the server like any other client; data-fair's
   permissions on the forwarded identity are the boundary
 - No general rate limiting here: nginx and data-fair limit callers; only `geocode_address`

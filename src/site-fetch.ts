@@ -3,10 +3,11 @@
  * public origin (so the reverse proxy's metrics count the call), DNS resolved once, short
  * timeouts, the trusted-forwarder secret, and the caller's cookies and IP forwarded — plus, when
  * upstreamProxyHost is set, a direct hop to the in-cluster L2 nginx that skips public DNS
- * and the L1 proxy while looking, to that nginx, exactly like a proxied request.
+ * and the L1 proxy while looking, to that nginx, exactly like a proxied request. The site's calls
+ * never connect anywhere else than that proxy, or the main site without one.
  */
 import dns from 'node:dns'
-import { Agent, ProxyAgent, interceptors, type Dispatcher } from 'undici'
+import { Agent, ProxyAgent, buildConnector, interceptors, type Dispatcher } from 'undici'
 
 export interface SiteFetchOptions {
   /** origin the composed tools carry in their URLs */
@@ -16,12 +17,20 @@ export interface SiteFetchOptions {
 }
 
 /**
- * The dispatcher together with the options it was built with, so the proxy rewrite in
+ * The dispatchers together with the options they were built with, so the proxy rewrite in
  * siteFetch is always derived from the same dispatcher a call actually uses — never from a
  * separately passed option that could drift out of sync with it.
  */
 export interface SiteDispatcher {
+  /**
+   * The platform's own calls (the main site's origin, swapped for the requesting site): every
+   * connection goes to the upstream proxy, else to the main site, whatever the URL's host. That
+   * host comes from a forwarded header the client chooses, and these calls carry the forwarder
+   * secret and the caller's credentials: they must never reach another address.
+   */
   dispatcher: Dispatcher
+  /** calls to another origin, at its own address */
+  foreign: Dispatcher
   /** `host` or `host:port` (or a bracketed IPv6 literal, `[::1]:port`) every site host resolves to */
   upstreamProxyHost?: string
 }
@@ -43,29 +52,46 @@ export function createDispatcher (options: { mainSiteUrl: string, upstreamProxyH
   const timeout = options.timeoutMs ?? 30_000
   if (options.forwardProxy) {
     if (options.upstreamProxyHost) throw new Error('forwardProxy and upstreamProxyHost are exclusive')
-    return { dispatcher: new ProxyAgent({ uri: options.forwardProxy, connections: 8, headersTimeout: timeout, bodyTimeout: timeout }) }
+    // stdio only: one site, the main one, never swapped for a forwarded host
+    const dispatcher = new ProxyAgent({ uri: options.forwardProxy, connections: 8, headersTimeout: timeout, bodyTimeout: timeout })
+    return { dispatcher, foreign: dispatcher }
   }
   const proxy = options.upstreamProxyHost ? proxyTarget(options.upstreamProxyHost) : undefined
+  const main = new URL(options.mainSiteUrl)
+  const target = proxy ?? { host: main.hostname.replace(/^\[(.*)\]$/, '$1'), port: Number(main.port) || (main.protocol === 'https:' ? 443 : 80) }
 
-  // installed undici (^7.29) accepts a `lookup` on the dns interceptor, but its real
-  // signature is (origin: URL, options: dns.LookupOptions, cb: (err, DNSInterceptorRecord[]) => void) —
-  // not the (hostname: string, ..., cb: (err, addresses, family?) => void) shape node's own
-  // dns.lookup uses. Leaving the param types off and letting them flow from dnsOpts's own
-  // type keeps this correct against whatever undici actually ships.
-  const dnsOpts: NonNullable<Parameters<typeof interceptors.dns>[0]> = { maxTTL: Infinity }
-  if (proxy) {
-    dnsOpts.lookup = (_origin, opts, cb) => {
-      dns.lookup(proxy.host, { ...opts, all: true }, (err, addresses) => {
-        if (err) return cb(err, [])
-        const list = Array.isArray(addresses) ? addresses : [addresses]
-        cb(null, list.map(a => ({ address: a.address, family: (a.family === 6 ? 6 : 4) as 4 | 6, ttl: Infinity })))
-      })
-    }
+  // The pin is in the connector, not in a DNS interceptor: undici's dns interceptor lets an
+  // IP-literal host through untouched, and a forwarded host may be one. The connector replaces
+  // the address and port of every connection; the URL's host still names the site in the Host
+  // header and the TLS server name, which the ingress routes on.
+  // TODO: the target's addresses are resolved once for the process lifetime, as the dns interceptor
+  // did before (maxTTL: Infinity); a changed address of the main site or proxy needs a restart.
+  const connectToTarget = buildConnector({ timeout, allowH2: !proxy, lookup: onceLookup() } as buildConnector.BuildOptions)
+  const dispatcher = new Agent({
+    connections: 8,
+    allowH2: !proxy,
+    headersTimeout: timeout,
+    bodyTimeout: timeout,
+    connect: (opts, cb) => connectToTarget({ ...opts, hostname: target.host, port: String(target.port) }, cb)
+  })
+  const foreign = new Agent({ connections: 8, allowH2: true, headersTimeout: timeout, bodyTimeout: timeout })
+    .compose(interceptors.dns({ maxTTL: Infinity }))
+  return { dispatcher, foreign, upstreamProxyHost: options.upstreamProxyHost }
+}
+
+/** A `lookup` for net/tls.connect that asks the resolver once, then answers from that result. */
+function onceLookup () {
+  let addresses: Promise<dns.LookupAddress[]> | undefined
+  return (hostname: string, opts: dns.LookupOptions, cb: (err: NodeJS.ErrnoException | null, address: string | dns.LookupAddress[], family?: number) => void) => {
+    // a failure is not kept: the next connection asks again
+    addresses ??= dns.promises.lookup(hostname, { all: true }).catch(err => { addresses = undefined; throw err })
+    addresses.then(list => {
+      const matching = opts.family ? list.filter(a => a.family === opts.family) : list
+      if (opts.all) cb(null, matching)
+      else if (matching.length) cb(null, matching[0].address, matching[0].family)
+      else cb(Object.assign(new Error(`no address of family ${opts.family} for ${hostname}`), { code: 'ENOTFOUND' }), '', 0)
+    }, err => cb(err, '', 0))
   }
-
-  const dispatcher = new Agent({ connections: 8, allowH2: !proxy, headersTimeout: timeout, bodyTimeout: timeout })
-    .compose(interceptors.dns(dnsOpts))
-  return { dispatcher, upstreamProxyHost: options.upstreamProxyHost }
 }
 
 export function siteFetch (siteOrigin: string, options: SiteFetchOptions & { dispatcher: SiteDispatcher }): typeof fetch {
@@ -115,6 +141,6 @@ export function siteFetch (siteOrigin: string, options: SiteFetchOptions & { dis
     // Anything else (a tool's JSON body) is read whole, so it keeps its length.
     let body: ReadableStream | ArrayBuffer | undefined
     if (req.method !== 'GET' && req.method !== 'HEAD' && req.body) body = headers.has('content-length') ? req.body : await req.arrayBuffer()
-    return fetch(url, { method: req.method, headers, body, signal: req.signal, dispatcher: options.dispatcher.dispatcher, duplex: body instanceof ReadableStream ? 'half' : undefined } as RequestInit)
+    return fetch(url, { method: req.method, headers, body, signal: req.signal, dispatcher: ours ? options.dispatcher.dispatcher : options.dispatcher.foreign, duplex: body instanceof ReadableStream ? 'half' : undefined } as RequestInit)
   }) as typeof fetch
 }

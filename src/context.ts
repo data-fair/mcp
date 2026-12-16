@@ -47,6 +47,9 @@ export function requestContext (options: { config: Pick<ApiConfig, 'mainSiteUrl'
     const cookie = headers.get('cookie')
     const authorization = headers.get('authorization')
     const apiKey = headers.get('x-apikey') ?? headers.get('x-api-key')
+    // TODO: with both a cookie and a bearer, the tools are those of the bearer's scopes (src/scopes.ts),
+    // yet both credentials are forwarded and data-fair may act with the cookie's identity: forward only
+    // the credential that decided. Both are the caller's own, so no one gains rights beyond theirs.
     if (cookie) forwarded.cookie = cookie
     if (authorization) forwarded.authorization = authorization
     if (apiKey) forwarded['x-apikey'] = apiKey
